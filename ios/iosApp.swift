@@ -27,5 +27,6 @@ struct iosApp: App {
         WindowGroup {
             ContentView()
         }
+        .modelContainer(for: Track.self)
     }
 }

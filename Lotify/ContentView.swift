@@ -7,6 +7,9 @@
 import SwiftUI
 
 struct ContentView: View {
+    
+    @State private var isControlsVisible = true
+    @State private var hideControlsTask: Task<Void, Never>?
 
     @State private var youtubeURL = ""
     @State private var status = "Ready"
@@ -132,11 +135,37 @@ struct ContentView: View {
                 }
 
                 Divider()
-
-                playerControls
-                    .padding()
+                if isControlsVisible {
+                    playerControls
+                        .onAppear {
+                            showControls()
+                        }
+                        .padding()
+                }
             }
             .navigationTitle("Your Library")
+            .contentShape(Rectangle())
+            .simultaneousGesture(
+                TapGesture().onEnded {
+                    showControls()
+                }
+            )
+        }
+    }
+    
+    private func showControls() {
+        isControlsVisible = true
+
+        // Cancel the previous timer
+        hideControlsTask?.cancel()
+
+        // Start a new timer
+        hideControlsTask = Task {
+            try? await Task.sleep(for: .seconds(5))
+
+            guard !Task.isCancelled else { return }
+
+            isControlsVisible = false
         }
     }
 

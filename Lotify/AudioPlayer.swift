@@ -6,18 +6,15 @@
 //
 
 
-
 import Foundation
 import AVFoundation
-import Foundation
 import Combine
 
 @MainActor
 final class AudioPlayer: ObservableObject {
-
     private var player: AVAudioPlayer?
-    private var timer: Timer?
-    
+    private var timerTask: Task<Void, Never>?
+
     var onSongFinished: (() -> Void)?
     private var hasHandledCompletion = false
 
@@ -25,7 +22,6 @@ final class AudioPlayer: ObservableObject {
     @Published var currentTime: Double = 0
     @Published var duration: Double = 0
     @Published var volume: Float = 1.0
-    
     @Published var repeatMode = false
     @Published var loopAll = false
 
@@ -33,17 +29,17 @@ final class AudioPlayer: ObservableObject {
         stop()
 
         player = try AVAudioPlayer(contentsOf: url)
+        player?.volume = volume
         player?.prepareToPlay()
         player?.play()
-        player?.volume = volume
-        hasHandledCompletion = false
 
+        hasHandledCompletion = false
         duration = player?.duration ?? 0
         isPlaying = true
 
         startTimer()
     }
-    
+
     func setVolume(_ value: Float) {
         volume = value
         player?.volume = value
@@ -52,36 +48,40 @@ final class AudioPlayer: ObservableObject {
     func pause() {
         player?.pause()
         isPlaying = false
+        stopTimer()
     }
 
     func resume() {
-        player?.play()
+        guard let player else { return }
+
+        player.play()
         isPlaying = true
+        startTimer()
     }
 
     func stop() {
+        stopTimer()
+
         player?.stop()
         player = nil
-
-        timer?.invalidate()
-        timer = nil
 
         currentTime = 0
         duration = 0
         isPlaying = false
+        hasHandledCompletion = false
     }
 
     func seek(to time: Double) {
         player?.currentTime = time
         currentTime = time
     }
-    
+
     func toggleRepeat() {
         repeatMode.toggle()
         loopAll = false
         player?.numberOfLoops = repeatMode ? -1 : 0
     }
-    
+
     func toggleLoopAll() {
         loopAll.toggle()
         repeatMode = false
@@ -89,29 +89,40 @@ final class AudioPlayer: ObservableObject {
     }
 
     private func startTimer() {
-        timer?.invalidate()
+        stopTimer()
 
-        timer = Timer.scheduledTimer(
-            withTimeInterval: 0.5,
-            repeats: true
-        ) { [weak self] _ in
-            Task { @MainActor in
-                guard let self else { return }
+        timerTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
 
-                guard let player = self.player else { return }
+                guard !Task.isCancelled,
+                      let self,
+                      let player = self.player else {
+                    return
+                }
 
                 self.currentTime = player.currentTime
 
-                if !player.isPlaying && player.currentTime >= player.duration {
+                if !player.isPlaying &&
+                    player.duration > 0 &&
+                    player.currentTime >= player.duration {
+
                     self.isPlaying = false
-                    self.timer?.invalidate()
+                    self.stopTimer()
 
                     if !self.hasHandledCompletion {
                         self.hasHandledCompletion = true
                         self.onSongFinished?()
                     }
+
+                    return
                 }
             }
         }
+    }
+
+    private func stopTimer() {
+        timerTask?.cancel()
+        timerTask = nil
     }
 }
